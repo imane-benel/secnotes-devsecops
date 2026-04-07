@@ -40,11 +40,17 @@ run_tests:
 
 sonarqube_scan:
   stage: sast
+  tags:
+    - docker
+  image: sonarsource/sonar-scanner-cli:latest
   dependencies:
     - install_dependencies
+  variables:
+    SONAR_HOST_URL: "$SONAR_HOST_URL"
+    SONAR_TOKEN: "$SONAR_TOKEN"
   script:
-    - echo "[sast] Analyse SonarQube locale..."
-    - 'sonar-scanner -Dsonar.host.url=%SONAR_HOST_URL% -Dsonar.login=%SONAR_TOKEN% -Dsonar.projectKey=secnotes-vuln-app'
+    - echo "[sast] Analyse SonarQube (Docker)..."
+    - sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.login=$SONAR_TOKEN -Dsonar.projectKey=secnotes-vuln-app
   allow_failure: true
 
 docker_build:
