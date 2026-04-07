@@ -14,11 +14,16 @@ variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+  # Tell mongodb-memory-server to cache the binary INSIDE the project
+  # so GitLab can cache it between runs (Windows path-friendly)
+  MONGOMS_DOWNLOAD_DIR: "${CI_PROJECT_DIR}/.mongodb-binaries"
+  MONGOMS_VERSION: "7.0.24"
 
 cache:
   paths:
     - node_modules/
     - .sonar/cache/
+    - .mongodb-binaries/   # <-- cache the ~600MB MongoDB binary
 
 install_dependencies:
   stage: install
@@ -34,14 +39,30 @@ run_tests:
   stage: test
   dependencies:
     - install_dependencies
+  variables:
+    MONGOMS_DOWNLOAD_DIR: "${CI_PROJECT_DIR}/.mongodb-binaries"
+    MONGOMS_VERSION: "7.0.24"
   script:
     - echo "[test] Exécution des tests Jest..."
     - npm test
+  # Restore the binary cache for this job too
+  cache:
+    paths:
+      - node_modules/
+      - .mongodb-binaries/
 
+# ─────────────────────────────────────────────────────────────────────────────
+# SAST – SonarQube scan
+#
+# Option A (default): Docker runner — no install needed on the host.
+# Option B (commented): Windows shell runner — sonar-scanner must be in PATH.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Option A: Docker runner (recommended) ──────────────────────────────────
 sonarqube_scan:
   stage: sast
   tags:
-    - docker
+    - docker          # change to your Docker-executor runner tag
   image: sonarsource/sonar-scanner-cli:latest
   dependencies:
     - install_dependencies
@@ -52,6 +73,21 @@ sonarqube_scan:
     - echo "[sast] Analyse SonarQube (Docker)..."
     - sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.login=$SONAR_TOKEN -Dsonar.projectKey=secnotes-vuln-app
   allow_failure: true
+
+# ── Option B: Windows shell runner ─────────────────────────────────────────
+# sonarqube_scan:
+#   stage: sast
+#   tags:
+#     - secnotes-local
+#   dependencies:
+#     - install_dependencies
+#   script:
+#     - echo "[sast] Analyse SonarQube (Windows shell)..."
+#     - sonar-scanner
+#         -Dsonar.host.url="$env:SONAR_HOST_URL"
+#         -Dsonar.login="$env:SONAR_TOKEN"
+#         -Dsonar.projectKey=secnotes-vuln-app
+#   allow_failure: true
 
 docker_build:
   stage: build
