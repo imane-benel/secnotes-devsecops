@@ -9,22 +9,19 @@ stages:
 
 default:
   tags:
-    - secnotes-local
+    - windows-runner  # ✅ ton vrai tag
 
 variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
-  DAST_TARGET_URL: "http://192.168.1.100:3000"  # <-- ton IP app
+  DAST_TARGET_URL: "http://localhost:3000"  # ← ton app URL
 
 cache:
   paths:
     - node_modules/
     - .sonar/cache/
 
-# ─────────────────────────────────────────────
-# INSTALL
-# ─────────────────────────────────────────────
 install_dependencies:
   stage: install
   script:
@@ -35,9 +32,6 @@ install_dependencies:
       - node_modules/
     expire_in: 1 day
 
-# ─────────────────────────────────────────────
-# TEST
-# ─────────────────────────────────────────────
 run_tests:
   stage: test
   dependencies:
@@ -46,10 +40,6 @@ run_tests:
     - echo "[test] Execution des tests Jest..."
     - npm test
 
-# ─────────────────────────────────────────────
-# SAST — SonarQube
-# FIX: pas de backslash, une seule ligne, $env: pour les variables
-# ─────────────────────────────────────────────
 sonarqube_scan:
   stage: sast
   dependencies:
@@ -59,17 +49,13 @@ sonarqube_scan:
     - sonar-scanner -Dsonar.host.url="$env:SONAR_HOST_URL" -Dsonar.login="$env:SONAR_TOKEN" -Dsonar.projectKey=secnotes-vuln-app -Dsonar.sources=. -Dsonar.exclusions=node_modules/**,coverage/**
   allow_failure: true
 
-# ─────────────────────────────────────────────
-# BUILD — Docker
-# FIX: une seule ligne par commande, pas de backslash
-# ─────────────────────────────────────────────
 docker_build:
   stage: build
   variables:
     DOCKER_BUILDKIT: "0"
   script:
     - echo "[build] Construction de l image Docker..."
-    - docker build --no-cache --network=host -t "secnotes:$env:IMAGE_TAG" .
+    - docker build --no-cache -t "secnotes:$env:IMAGE_TAG" .
     - docker tag "secnotes:$env:IMAGE_TAG" secnotes:latest
   retry:
     max: 2
@@ -77,21 +63,15 @@ docker_build:
       - runner_system_failure
       - stuck_or_timeout_failure
 
-# ─────────────────────────────────────────────
-# DAST — OWASP ZAP
-# FIX: mkdir PowerShell, pas de backslash, variables $env:
-# ─────────────────────────────────────────────
 owasp_zap_dast:
   stage: dast
   needs:
     - docker_build
-  variables:
-    ZAP_REPORT_DIR: "$CI_PROJECT_DIR\\zap-reports"
   before_script:
-    - New-Item -ItemType Directory -Force -Path "$env:ZAP_REPORT_DIR"
+    - New-Item -ItemType Directory -Force -Path "$env:CI_PROJECT_DIR\zap-reports"
   script:
-    - echo "[dast] Lancement du scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
-    - docker run --rm --network=host -v "${env:ZAP_REPORT_DIR}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$env:DAST_TARGET_URL" -r zap_report.html -J zap_report.json -I
+    - echo "[dast] Scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
+    - docker run --rm --network=host -v "$env:CI_PROJECT_DIR\zap-reports:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$env:DAST_TARGET_URL" -r zap_report.html -J zap_report.json -I
   artifacts:
     when: always
     paths:
@@ -100,24 +80,18 @@ owasp_zap_dast:
     expire_in: 7 days
   allow_failure: true
 
-# ─────────────────────────────────────────────
-# DEPLOY
-# ─────────────────────────────────────────────
 deploy_k8s_local:
   stage: deploy_local
   only:
     - main
   script:
-    - echo "[deploy] Deploiement local sur Kubernetes..."
+    - echo "[deploy] Deploiement Kubernetes..."
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
     - kubectl apply -f k8s/secret.yaml
     - kubectl apply -f k8s/deployment.yaml
     - kubectl apply -f k8s/service.yaml
 
-# ─────────────────────────────────────────────
-# TERRAFORM
-# ─────────────────────────────────────────────
 terraform_plan:
   stage: terraform_plan
   only:
