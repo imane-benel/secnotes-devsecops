@@ -1,11 +1,69 @@
 stages:
   - install
+  - test
+  - sast
+  - build
+  - deploy_local
+  - terraform_plan
 
 default:
   tags:
     - secnotes-local
 
+variables:
+  APP_NAME: secnotes
+
+cache:
+  key: default
+  paths:
+    - node_modules/
+
 install_dependencies:
   stage: install
   script:
-    - echo "test"
+    - npm ci
+
+run_tests:
+  stage: test
+  script:
+    - npm test
+
+sonarqube_scan:
+  stage: sast
+  allow_failure: true
+  script:
+    - "sonar-scanner -Dsonar.host.url=http://192.168.8.108:9000 -Dsonar.login=squ_f1ec1f4b32411e6f7efa675ad2488c93dcf84d18 -Dsonar.projectKey=secnotes-vuln-app"
+
+docker_build:
+  stage: build
+  timeout: 2h
+  retry:
+    max: 2
+  script:
+    - "docker build --no-cache -t secnotes:%CI_COMMIT_SHORT_SHA% ."
+    - "docker tag secnotes:%CI_COMMIT_SHORT_SHA% secnotes:latest"
+
+deploy_k8s_local:
+  stage: deploy_local
+  only:
+    - main
+  script:
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl apply -f k8s/configmap.yaml
+    - kubectl apply -f k8s/secret.yaml
+    - kubectl apply -f k8s/deployment.yaml
+    - kubectl apply -f k8s/service.yaml
+
+terraform_plan:
+  stage: terraform_plan
+  only:
+    - main
+  when: manual
+  script:
+    - cd terraform
+    - terraform init
+    - terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - terraform/tfplan
+    expire_in: 1 day
