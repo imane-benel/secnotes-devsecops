@@ -3,6 +3,7 @@ stages:
   - test
   - sast
   - build
+  - dast
   - deploy_local
   - terraform_plan
 
@@ -14,17 +15,19 @@ variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
-  # Tell mongodb-memory-server to cache the binary INSIDE the project
-  # so GitLab can cache it between runs (Windows path-friendly)
-  MONGOMS_DOWNLOAD_DIR: "${CI_PROJECT_DIR}/.mongodb-binaries"
-  MONGOMS_VERSION: "7.0.24"
+  # Set this to your host LAN IP, e.g. http://192.168.1.100:9000
+  # SONAR_HOST_URL should be defined in GitLab CI/CD Variables settings
+  # DAST target — your running app URL
+  DAST_TARGET_URL: "http://192.168.1.100:3000"   # <-- change to your app URL
 
 cache:
   paths:
     - node_modules/
     - .sonar/cache/
-    - .mongodb-binaries/   # <-- cache the ~600MB MongoDB binary
 
+# ─────────────────────────────────────────────
+# INSTALL
+# ─────────────────────────────────────────────
 install_dependencies:
   stage: install
   script:
@@ -35,67 +38,95 @@ install_dependencies:
       - node_modules/
     expire_in: 1 day
 
+# ─────────────────────────────────────────────
+# TEST
+# ─────────────────────────────────────────────
 run_tests:
   stage: test
   dependencies:
     - install_dependencies
-  variables:
-    MONGOMS_DOWNLOAD_DIR: "${CI_PROJECT_DIR}/.mongodb-binaries"
-    MONGOMS_VERSION: "7.0.24"
   script:
     - echo "[test] Exécution des tests Jest..."
     - npm test
-  # Restore the binary cache for this job too
-  cache:
-    paths:
-      - node_modules/
-      - .mongodb-binaries/
 
-# ─────────────────────────────────────────────────────────────────────────────
-# SAST – SonarQube scan
-#
-# Option A (default): Docker runner — no install needed on the host.
-# Option B (commented): Windows shell runner — sonar-scanner must be in PATH.
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ── Option A: Docker runner (recommended) ──────────────────────────────────
+# ─────────────────────────────────────────────
+# SAST — SonarQube
+# FIX: use $VAR not %VAR%, and correct multiline syntax
+# FIX: SONAR_HOST_URL must be your host LAN IP, not localhost
+# ─────────────────────────────────────────────
 sonarqube_scan:
   stage: sast
-  tags:
-    - docker          # change to your Docker-executor runner tag
-  image: sonarsource/sonar-scanner-cli:latest
   dependencies:
     - install_dependencies
-  variables:
-    SONAR_HOST_URL: "$SONAR_HOST_URL"
-    SONAR_TOKEN: "$SONAR_TOKEN"
   script:
-    - echo "[sast] Analyse SonarQube (Docker)..."
-    - sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.login=$SONAR_TOKEN -Dsonar.projectKey=secnotes-vuln-app
+    - echo "[sast] Analyse SonarQube locale..."
+    - |
+      sonar-scanner \
+        -Dsonar.host.url=$SONAR_HOST_URL \
+        -Dsonar.login=$SONAR_TOKEN \
+        -Dsonar.projectKey=secnotes-vuln-app \
+        -Dsonar.sources=. \
+        -Dsonar.exclusions=node_modules/**,coverage/**
   allow_failure: true
 
-# ── Option B: Windows shell runner ─────────────────────────────────────────
-# sonarqube_scan:
-#   stage: sast
-#   tags:
-#     - secnotes-local
-#   dependencies:
-#     - install_dependencies
-#   script:
-#     - echo "[sast] Analyse SonarQube (Windows shell)..."
-#     - sonar-scanner
-#         -Dsonar.host.url="$env:SONAR_HOST_URL"
-#         -Dsonar.login="$env:SONAR_TOKEN"
-#         -Dsonar.projectKey=secnotes-vuln-app
-#   allow_failure: true
-
+# ─────────────────────────────────────────────
+# BUILD — Docker
+# FIX: added --network=host and DOCKER_BUILDKIT=0
+# to reduce layer fetch issues on local runners
+# ─────────────────────────────────────────────
 docker_build:
   stage: build
+  variables:
+    DOCKER_BUILDKIT: "0"          # disables BuildKit — avoids EOF/cache issues on local runners
   script:
     - echo "[build] Construction de l'image Docker..."
-    - docker build -t secnotes:$IMAGE_TAG .
+    - docker build --no-cache --network=host -t secnotes:$IMAGE_TAG .
     - docker tag secnotes:$IMAGE_TAG secnotes:latest
+  retry:
+    max: 2                        # auto-retry up to 2 times on transient failures
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
 
+# ─────────────────────────────────────────────
+# DAST — OWASP ZAP
+# Runs ZAP baseline scan against your deployed app
+# ─────────────────────────────────────────────
+owasp_zap_dast:
+  stage: dast
+  needs:
+    - docker_build
+  variables:
+    ZAP_REPORT_DIR: "$CI_PROJECT_DIR/zap-reports"
+  before_script:
+    - mkdir -p $ZAP_REPORT_DIR
+    - chmod 777 $ZAP_REPORT_DIR
+  script:
+    - echo "[dast] Lancement du scan OWASP ZAP contre $DAST_TARGET_URL ..."
+    - |
+      docker run --rm \
+        --network=host \
+        -v $ZAP_REPORT_DIR:/zap/wrk/:rw \
+        ghcr.io/zaproxy/zaproxy:stable \
+        zap-baseline.py \
+          -t $DAST_TARGET_URL \
+          -r zap_report.html \
+          -J zap_report.json \
+          -I
+  artifacts:
+    when: always
+    paths:
+      - zap-reports/zap_report.html
+      - zap-reports/zap_report.json
+    reports:
+      # Exposes findings in GitLab Security Dashboard (if Ultimate tier)
+      dast: zap-reports/zap_report.json
+    expire_in: 7 days
+  allow_failure: true
+
+# ─────────────────────────────────────────────
+# DEPLOY
+# ─────────────────────────────────────────────
 deploy_k8s_local:
   stage: deploy_local
   only:
@@ -108,6 +139,9 @@ deploy_k8s_local:
     - kubectl apply -f k8s/deployment.yaml
     - kubectl apply -f k8s/service.yaml
 
+# ─────────────────────────────────────────────
+# TERRAFORM
+# ─────────────────────────────────────────────
 terraform_plan:
   stage: terraform_plan
   only:
