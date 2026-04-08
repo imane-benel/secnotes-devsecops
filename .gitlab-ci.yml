@@ -3,6 +3,7 @@ stages:
   - test
   - sast
   - build
+  - dast
   - deploy_local
   - terraform_plan
 
@@ -14,6 +15,7 @@ variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+  DAST_TARGET_URL: "http://localhost:3000"
 
 cache:
   key: "$CI_COMMIT_REF_SLUG"
@@ -37,22 +39,44 @@ sonarqube_scan:
   stage: sast
   script:
     - echo "[sast] Analyse SonarQube..."
-    - sonar-scanner -Dsonar.host.url="$env:SONAR_HOST_URL" -Dsonar.login="$env:SONAR_TOKEN" -Dsonar.projectKey=secnotes-vuln-app -Dsonar.sources=. -Dsonar.exclusions=node_modules/**,coverage/**
+    - $sonarUrl = $env:SONAR_HOST_URL
+    - $sonarToken = $env:SONAR_TOKEN
+    - sonar-scanner "-Dsonar.host.url=$sonarUrl" "-Dsonar.login=$sonarToken" "-Dsonar.projectKey=secnotes-vuln-app" "-Dsonar.sources=." "-Dsonar.exclusions=node_modules/**,coverage/**"
   allow_failure: true
 
 docker_build:
   stage: build
-  variables:
-    DOCKER_BUILDKIT: "0"
+  timeout: 2h
   script:
     - echo "[build] Construction de l image Docker..."
-    - docker build --no-cache -t "secnotes:$env:IMAGE_TAG" .
-    - docker tag "secnotes:$env:IMAGE_TAG" secnotes:latest
+    - $tag = $env:IMAGE_TAG
+    - docker build --no-cache -t "secnotes:$tag" .
+    - docker tag "secnotes:$tag" secnotes:latest
   retry:
     max: 2
     when:
       - runner_system_failure
       - stuck_or_timeout_failure
+
+owasp_zap_dast:
+  stage: dast
+  needs:
+    - docker_build
+  timeout: 30 minutes
+  before_script:
+    - New-Item -ItemType Directory -Force -Path "$env:CI_PROJECT_DIR\zap-reports"
+  script:
+    - echo "[dast] Scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
+    - $zapDir = "$env:CI_PROJECT_DIR\zap-reports"
+    - $target = $env:DAST_TARGET_URL
+    - docker run --rm --network=host -v "${zapDir}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
+  artifacts:
+    when: always
+    paths:
+      - zap-reports/zap_report.html
+      - zap-reports/zap_report.json
+    expire_in: 7 days
+  allow_failure: true
 
 deploy_k8s_local:
   stage: deploy_local
