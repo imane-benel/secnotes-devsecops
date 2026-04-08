@@ -9,13 +9,13 @@ stages:
 
 default:
   tags:
-    - windows-runner  # ✅ ton vrai tag
+    - secnotes-local
 
 variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
-  DAST_TARGET_URL: "http://localhost:3000"  # ← ton app URL
+  DAST_TARGET_URL: "http://localhost:3000"
 
 cache:
   paths:
@@ -70,7 +70,7 @@ owasp_zap_dast:
   before_script:
     - New-Item -ItemType Directory -Force -Path "$env:CI_PROJECT_DIR\zap-reports"
   script:
-    - echo "[dast] Scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
+    - echo "[dast] Scan OWASP ZAP..."
     - docker run --rm --network=host -v "$env:CI_PROJECT_DIR\zap-reports:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$env:DAST_TARGET_URL" -r zap_report.html -J zap_report.json -I
   artifacts:
     when: always
