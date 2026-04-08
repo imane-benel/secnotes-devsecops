@@ -16,6 +16,7 @@ variables:
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
 
 cache:
+  key: "$CI_COMMIT_REF_SLUG"
   paths:
     - node_modules/
     - .sonar/cache/
@@ -23,46 +24,42 @@ cache:
 install_dependencies:
   stage: install
   script:
-    - echo "[install] Installation des dépendances..."
+    - echo "[install] Installation des dependances..."
     - npm ci
-  artifacts:
-    paths:
-      - node_modules/
-    expire_in: 1 day
 
 run_tests:
   stage: test
-  dependencies:
-    - install_dependencies
   script:
-    - echo "[test] Exécution des tests Jest..."
+    - echo "[test] Execution des tests Jest..."
     - npm test
 
 sonarqube_scan:
   stage: sast
-  dependencies:
-    - install_dependencies
   script:
-    - echo "[sast] Analyse SonarQube locale..."
-    - sonar-scanner
-      -Dsonar.host.url=$SONAR_HOST_URL
-      -Dsonar.login=$SONAR_TOKEN
-      -Dsonar.projectKey=secnotes-vuln-app
+    - echo "[sast] Analyse SonarQube..."
+    - sonar-scanner -Dsonar.host.url="$env:SONAR_HOST_URL" -Dsonar.login="$env:SONAR_TOKEN" -Dsonar.projectKey=secnotes-vuln-app -Dsonar.sources=. -Dsonar.exclusions=node_modules/**,coverage/**
   allow_failure: true
 
 docker_build:
   stage: build
+  variables:
+    DOCKER_BUILDKIT: "0"
   script:
-    - echo "[build] Construction de l'image Docker..."
-    - docker build -t secnotes:$IMAGE_TAG .
-    - docker tag secnotes:$IMAGE_TAG secnotes:latest
+    - echo "[build] Construction de l image Docker..."
+    - docker build --no-cache -t "secnotes:$env:IMAGE_TAG" .
+    - docker tag "secnotes:$env:IMAGE_TAG" secnotes:latest
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
 
 deploy_k8s_local:
   stage: deploy_local
   only:
     - main
   script:
-    - echo "[deploy] Déploiement local sur Kubernetes..."
+    - echo "[deploy] Deploiement Kubernetes..."
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
     - kubectl apply -f k8s/secret.yaml
@@ -75,7 +72,7 @@ terraform_plan:
     - main
   when: manual
   script:
-    - echo "[terraform] Préparation du plan AWS..."
+    - echo "[terraform] Plan AWS..."
     - cd terraform
     - terraform init
     - terraform plan -out=tfplan
