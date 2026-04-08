@@ -15,10 +15,7 @@ variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
-  # Set this to your host LAN IP, e.g. http://192.168.1.100:9000
-  # SONAR_HOST_URL should be defined in GitLab CI/CD Variables settings
-  # DAST target — your running app URL
-  DAST_TARGET_URL: "http://192.168.1.100:3000"   # <-- change to your app URL
+  DAST_TARGET_URL: "http://192.168.1.100:3000"  # <-- ton IP app
 
 cache:
   paths:
@@ -31,7 +28,7 @@ cache:
 install_dependencies:
   stage: install
   script:
-    - echo "[install] Installation des dépendances..."
+    - echo "[install] Installation des dependances..."
     - npm ci
   artifacts:
     paths:
@@ -46,81 +43,60 @@ run_tests:
   dependencies:
     - install_dependencies
   script:
-    - echo "[test] Exécution des tests Jest..."
+    - echo "[test] Execution des tests Jest..."
     - npm test
 
 # ─────────────────────────────────────────────
 # SAST — SonarQube
-# FIX: use $VAR not %VAR%, and correct multiline syntax
-# FIX: SONAR_HOST_URL must be your host LAN IP, not localhost
+# FIX: pas de backslash, une seule ligne, $env: pour les variables
 # ─────────────────────────────────────────────
 sonarqube_scan:
   stage: sast
   dependencies:
     - install_dependencies
   script:
-    - echo "[sast] Analyse SonarQube locale..."
-    - |
-      sonar-scanner \
-        -Dsonar.host.url=$SONAR_HOST_URL \
-        -Dsonar.login=$SONAR_TOKEN \
-        -Dsonar.projectKey=secnotes-vuln-app \
-        -Dsonar.sources=. \
-        -Dsonar.exclusions=node_modules/**,coverage/**
+    - echo "[sast] Analyse SonarQube..."
+    - sonar-scanner -Dsonar.host.url="$env:SONAR_HOST_URL" -Dsonar.login="$env:SONAR_TOKEN" -Dsonar.projectKey=secnotes-vuln-app -Dsonar.sources=. -Dsonar.exclusions=node_modules/**,coverage/**
   allow_failure: true
 
 # ─────────────────────────────────────────────
 # BUILD — Docker
-# FIX: added --network=host and DOCKER_BUILDKIT=0
-# to reduce layer fetch issues on local runners
+# FIX: une seule ligne par commande, pas de backslash
 # ─────────────────────────────────────────────
 docker_build:
   stage: build
   variables:
-    DOCKER_BUILDKIT: "0"          # disables BuildKit — avoids EOF/cache issues on local runners
+    DOCKER_BUILDKIT: "0"
   script:
-    - echo "[build] Construction de l'image Docker..."
-    - docker build --no-cache --network=host -t secnotes:$IMAGE_TAG .
-    - docker tag secnotes:$IMAGE_TAG secnotes:latest
+    - echo "[build] Construction de l image Docker..."
+    - docker build --no-cache --network=host -t "secnotes:$env:IMAGE_TAG" .
+    - docker tag "secnotes:$env:IMAGE_TAG" secnotes:latest
   retry:
-    max: 2                        # auto-retry up to 2 times on transient failures
+    max: 2
     when:
       - runner_system_failure
       - stuck_or_timeout_failure
 
 # ─────────────────────────────────────────────
 # DAST — OWASP ZAP
-# Runs ZAP baseline scan against your deployed app
+# FIX: mkdir PowerShell, pas de backslash, variables $env:
 # ─────────────────────────────────────────────
 owasp_zap_dast:
   stage: dast
   needs:
     - docker_build
   variables:
-    ZAP_REPORT_DIR: "$CI_PROJECT_DIR/zap-reports"
+    ZAP_REPORT_DIR: "$CI_PROJECT_DIR\\zap-reports"
   before_script:
-    - mkdir -p $ZAP_REPORT_DIR
-    - chmod 777 $ZAP_REPORT_DIR
+    - New-Item -ItemType Directory -Force -Path "$env:ZAP_REPORT_DIR"
   script:
-    - echo "[dast] Lancement du scan OWASP ZAP contre $DAST_TARGET_URL ..."
-    - |
-      docker run --rm \
-        --network=host \
-        -v $ZAP_REPORT_DIR:/zap/wrk/:rw \
-        ghcr.io/zaproxy/zaproxy:stable \
-        zap-baseline.py \
-          -t $DAST_TARGET_URL \
-          -r zap_report.html \
-          -J zap_report.json \
-          -I
+    - echo "[dast] Lancement du scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
+    - docker run --rm --network=host -v "${env:ZAP_REPORT_DIR}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$env:DAST_TARGET_URL" -r zap_report.html -J zap_report.json -I
   artifacts:
     when: always
     paths:
       - zap-reports/zap_report.html
       - zap-reports/zap_report.json
-    reports:
-      # Exposes findings in GitLab Security Dashboard (if Ultimate tier)
-      dast: zap-reports/zap_report.json
     expire_in: 7 days
   allow_failure: true
 
@@ -132,7 +108,7 @@ deploy_k8s_local:
   only:
     - main
   script:
-    - echo "[deploy] Déploiement local sur Kubernetes..."
+    - echo "[deploy] Deploiement local sur Kubernetes..."
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
     - kubectl apply -f k8s/secret.yaml
@@ -148,7 +124,7 @@ terraform_plan:
     - main
   when: manual
   script:
-    - echo "[terraform] Préparation du plan AWS..."
+    - echo "[terraform] Plan AWS..."
     - cd terraform
     - terraform init
     - terraform plan -out=tfplan
