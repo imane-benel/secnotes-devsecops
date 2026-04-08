@@ -3,6 +3,7 @@ stages:
   - test
   - sast
   - build
+  - dast
   - deploy_local
   - terraform_plan
 
@@ -14,8 +15,10 @@ variables:
   APP_NAME: "secnotes"
   IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
   SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+  DAST_TARGET_URL: "http://localhost:3000"
 
 cache:
+  key: "$CI_COMMIT_REF_SLUG"
   paths:
     - node_modules/
     - .sonar/cache/
@@ -23,46 +26,64 @@ cache:
 install_dependencies:
   stage: install
   script:
-    - echo "[install] Installation des dépendances..."
+    - echo "[install] Installation des dependances..."
     - npm ci
-  artifacts:
-    paths:
-      - node_modules/
-    expire_in: 1 day
 
 run_tests:
   stage: test
-  dependencies:
-    - install_dependencies
   script:
-    - echo "[test] Exécution des tests Jest..."
+    - echo "[test] Execution des tests Jest..."
     - npm test
 
 sonarqube_scan:
   stage: sast
-  dependencies:
-    - install_dependencies
   script:
-    - echo "[sast] Analyse SonarQube locale..."
-    - sonar-scanner
-      -Dsonar.host.url=$SONAR_HOST_URL
-      -Dsonar.login=$SONAR_TOKEN
-      -Dsonar.projectKey=secnotes-vuln-app
+    - echo "[sast] Analyse SonarQube..."
+    - $sonarUrl = $env:SONAR_HOST_URL
+    - $sonarToken = $env:SONAR_TOKEN
+    - sonar-scanner "-Dsonar.host.url=$sonarUrl" "-Dsonar.login=$sonarToken" "-Dsonar.projectKey=secnotes-vuln-app" "-Dsonar.sources=." "-Dsonar.exclusions=node_modules/**,coverage/**"
   allow_failure: true
 
 docker_build:
   stage: build
+  timeout: 2h
   script:
-    - echo "[build] Construction de l'image Docker..."
-    - docker build -t secnotes:$IMAGE_TAG .
-    - docker tag secnotes:$IMAGE_TAG secnotes:latest
+    - echo "[build] Construction de l image Docker..."
+    - $tag = $env:IMAGE_TAG
+    - docker build --no-cache -t "secnotes:$tag" .
+    - docker tag "secnotes:$tag" secnotes:latest
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+owasp_zap_dast:
+  stage: dast
+  needs:
+    - docker_build
+  timeout: 30 minutes
+  before_script:
+    - New-Item -ItemType Directory -Force -Path "$env:CI_PROJECT_DIR\zap-reports"
+  script:
+    - echo "[dast] Scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
+    - $zapDir = "$env:CI_PROJECT_DIR\zap-reports"
+    - $target = $env:DAST_TARGET_URL
+    - docker run --rm --network=host -v "${zapDir}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
+  artifacts:
+    when: always
+    paths:
+      - zap-reports/zap_report.html
+      - zap-reports/zap_report.json
+    expire_in: 7 days
+  allow_failure: true
 
 deploy_k8s_local:
   stage: deploy_local
   only:
     - main
   script:
-    - echo "[deploy] Déploiement local sur Kubernetes..."
+    - echo "[deploy] Deploiement Kubernetes..."
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
     - kubectl apply -f k8s/secret.yaml
@@ -75,7 +96,7 @@ terraform_plan:
     - main
   when: manual
   script:
-    - echo "[terraform] Préparation du plan AWS..."
+    - echo "[terraform] Plan AWS..."
     - cd terraform
     - terraform init
     - terraform plan -out=tfplan
