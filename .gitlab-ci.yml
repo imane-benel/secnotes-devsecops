@@ -38,20 +38,20 @@ run_tests:
 sonarqube_scan:
   stage: sast
   script:
-    - echo "[sast] Analyse SonarQube..."
-    - $sonarUrl = $env:SONAR_HOST_URL
-    - $sonarToken = $env:SONAR_TOKEN
-    - sonar-scanner "-Dsonar.host.url=$sonarUrl" "-Dsonar.login=$sonarToken" "-Dsonar.projectKey=secnotes-vuln-app" "-Dsonar.sources=." "-Dsonar.exclusions=node_modules/**,coverage/**"
+    - |
+      $sonarUrl = $env:SONAR_HOST_URL
+      $sonarToken = $env:SONAR_TOKEN
+      sonar-scanner "-Dsonar.host.url=$sonarUrl" "-Dsonar.login=$sonarToken" "-Dsonar.projectKey=secnotes-vuln-app" "-Dsonar.sources=." "-Dsonar.exclusions=node_modules/**,coverage/**"
   allow_failure: true
 
 docker_build:
   stage: build
   timeout: 2h
   script:
-    - echo "[build] Construction de l image Docker..."
-    - $tag = $env:IMAGE_TAG
-    - docker build --no-cache -t "secnotes:$tag" .
-    - docker tag "secnotes:$tag" secnotes:latest
+    - |
+      $tag = $env:IMAGE_TAG
+      docker build --no-cache -t "secnotes:$tag" .
+      docker tag "secnotes:$tag" secnotes:latest
   retry:
     max: 2
     when:
@@ -66,10 +66,10 @@ owasp_zap_dast:
   before_script:
     - New-Item -ItemType Directory -Force -Path "$env:CI_PROJECT_DIR\zap-reports"
   script:
-    - echo "[dast] Scan OWASP ZAP contre $env:DAST_TARGET_URL ..."
-    - $zapDir = "$env:CI_PROJECT_DIR\zap-reports"
-    - $target = $env:DAST_TARGET_URL
-    - docker run --rm --network=host -v "${zapDir}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
+    - |
+      $zapDir = "$env:CI_PROJECT_DIR\zap-reports"
+      $target = $env:DAST_TARGET_URL
+      docker run --rm --network=host -v "${zapDir}:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
   artifacts:
     when: always
     paths:
