@@ -54,21 +54,26 @@ deploy_k8s_local:
   only:
     - main
   script:
-    # Debug - confirm variable name
-    - Get-ChildItem env: | Where-Object { $_.Name -like "*KUBE*" }
+    - |
+      # Debug - confirm variable exists
+      Get-ChildItem env: | Where-Object { $_.Name -like "*KUBE*" }
 
-    # Write to clean temp file
-    - $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
-    - Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
-    - $env:KUBECONFIG = $kubeconfigPath
+      # Write to clean temp file
+      $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
+      Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
+      $env:KUBECONFIG = $kubeconfigPath
 
-    - kubectl config use-context docker-desktop
-    - kubectl get nodes
-    - kubectl apply -f k8s/namespace.yaml
-    - kubectl apply -f k8s/configmap.yaml
-    - kubectl apply -f k8s/secret.yaml
-    - kubectl apply -f k8s/deployment.yaml
-    - kubectl apply -f k8s/service.yaml
+      # Verify cluster
+      kubectl config get-contexts
+      kubectl config use-context docker-desktop
+      kubectl get nodes
+
+      # Deploy
+      kubectl apply -f k8s/namespace.yaml
+      kubectl apply -f k8s/configmap.yaml
+      kubectl apply -f k8s/secret.yaml
+      kubectl apply -f k8s/deployment.yaml
+      kubectl apply -f k8s/service.yaml 
 terraform_plan:
   stage: terraform_plan
   only:
