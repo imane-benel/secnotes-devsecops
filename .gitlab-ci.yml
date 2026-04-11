@@ -54,19 +54,23 @@ deploy_k8s_local:
   only:
     - main
   script:
-  - echo "Using kubeconfig from GitLab variable"
-  - $env:KUBECONFIG = $env:KUBECONFIG_FILE
+   script:
+    # Write kubeconfig to a clean file with proper encoding
+    - $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
+    - Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
+    - $env:KUBECONFIG = $kubeconfigPath
 
-  - kubectl config get-contexts
-  - kubectl config view --minify
+    # Verify
+    - kubectl config get-contexts
+    - kubectl config use-context docker-desktop
+    - kubectl get nodes
 
-  - kubectl get nodes
-
-  - kubectl apply -f k8s/namespace.yaml
-  - kubectl apply -f k8s/configmap.yaml
-  - kubectl apply -f k8s/secret.yaml
-  - kubectl apply -f k8s/deployment.yaml
-  - kubectl apply -f k8s/service.yaml
+    # Deploy
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl apply -f k8s/configmap.yaml
+    - kubectl apply -f k8s/secret.yaml
+    - kubectl apply -f k8s/deployment.yaml
+    - kubectl apply -f k8s/service.yaml
 
 terraform_plan:
   stage: terraform_plan
