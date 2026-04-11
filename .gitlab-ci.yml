@@ -4,7 +4,7 @@ stages:
   - sast
   - build
   - deploy_local
-  - dast
+  - scan
   - terraform_plan
 
 default:
@@ -69,20 +69,20 @@ deploy_k8s_local:
         kubectl apply -f k8s/service.yaml
 
 zap_scan:
-  stage: dast
+  stage: scan
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   allow_failure: true
   script:
     - |
-        Write-Host "[dast] Pulling ZAP image..."
+        Write-Host "[scan] Pulling ZAP image..."
         docker pull ghcr.io/zaproxy/zaproxy:stable
 
-        Write-Host "[dast] Checking target availability..."
+        Write-Host "[scan] Checking target availability..."
         curl.exe -I $env:DAST_TARGET_URL --max-time 10
         if ($LASTEXITCODE -ne 0) { Write-Host "Target may not be reachable, continuing anyway..." }
 
-        Write-Host "[dast] Running OWASP ZAP baseline scan..."
+        Write-Host "[scan] Running OWASP ZAP baseline scan..."
         $projectDir = $env:CI_PROJECT_DIR
         $targetUrl = $env:DAST_TARGET_URL
         $job = Start-Job -ScriptBlock {
@@ -100,7 +100,7 @@ zap_scan:
         }
         Remove-Job $job -Force
 
-        Write-Host "[dast] Checking for report..."
+        Write-Host "[scan] Checking for report..."
         if (-not (Test-Path "zap-report.html")) {
           Set-Content -Path "zap-report.html" -Value "<html><body><h1>ZAP report not generated</h1><p>Scan timed out or target inaccessible.</p></body></html>"
           Write-Host "Fallback report created."
