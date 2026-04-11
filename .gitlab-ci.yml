@@ -63,7 +63,16 @@ deploy_k8s_local:
     - kubectl config get-contexts
     - kubectl config use-context docker-desktop
     - kubectl get nodes
-
+    
+    - Write-Host "=== KUBECONFIG_FILE path ==="
+    - Write-Host $env:KUBECONFIG_FILE
+    - Write-Host "=== File exists? ==="
+    - Test-Path $env:KUBECONFIG_FILE
+    - Write-Host "=== File content ==="
+    - Get-Content $env:KUBECONFIG_FILE
+    - Write-Host "=== File encoding ==="
+    - $bytes = [System.IO.File]::ReadAllBytes($env:KUBECONFIG_FILE)
+    - Write-Host "First 3 bytes (BOM check): $($bytes[0]) $($bytes[1]) $($bytes[2])"
     # Deploy
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
