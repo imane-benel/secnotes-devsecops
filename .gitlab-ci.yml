@@ -27,7 +27,7 @@ run_tests:
   stage: test
   script:
     - npm test
-
+    - echo "PIPELINE WORKS"
 sonarqube_scan:
   stage: sast
   allow_failure: true
