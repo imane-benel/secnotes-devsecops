@@ -55,25 +55,23 @@ deploy_k8s_local:
     - main
   script:
     - |
-      # Debug - confirm variable exists
-      Get-ChildItem env: | Where-Object { $_.Name -like "*KUBE*" }
+      Write-Host "Runner username is: $env:USERNAME"
+      Write-Host "Runner home is: $env:USERPROFILE"
 
-      # Write to clean temp file
-      $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
-      Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
-      $env:KUBECONFIG = $kubeconfigPath
+      # Test kubeconfig path
+      Test-Path "C:\Users\DELL\.kube\config"
 
-      # Verify cluster
+      # Try using it
+      $env:KUBECONFIG = "C:\Users\DELL\.kube\config"
+
       kubectl config get-contexts
-      kubectl config use-context docker-desktop
       kubectl get nodes
-
       # Deploy
       kubectl apply -f k8s/namespace.yaml
       kubectl apply -f k8s/configmap.yaml
       kubectl apply -f k8s/secret.yaml
       kubectl apply -f k8s/deployment.yaml
-      kubectl apply -f k8s/service.yaml 
+      kubectl apply -f k8s/service.yaml
 terraform_plan:
   stage: terraform_plan
   only:
