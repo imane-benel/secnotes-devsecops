@@ -54,31 +54,21 @@ deploy_k8s_local:
   only:
     - main
   script:
-    # Write kubeconfig to a clean file with proper encoding
-    - $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
-    - Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
-    - $env:KUBECONFIG = $kubeconfigPath
+  - Write-Host "=== KUBECONFIG_FILE path ==="
+  - Write-Host $env:KUBECONFIG_FILE
 
-    # Verify
-    - kubectl config get-contexts
-    - kubectl config use-context docker-desktop
-    - kubectl get nodes
-    
-    - Write-Host "=== KUBECONFIG_FILE path ==="
-    - Write-Host $env:KUBECONFIG_FILE
-    - Write-Host "=== File exists? ==="
-    - Test-Path $env:KUBECONFIG_FILE
-    - Write-Host "=== File content ==="
-    - Get-Content $env:KUBECONFIG_FILE
-    - Write-Host "=== File encoding ==="
-    - $bytes = [System.IO.File]::ReadAllBytes($env:KUBECONFIG_FILE)
-    - Write-Host "First 3 bytes (BOM check): $($bytes[0]) $($bytes[1]) $($bytes[2])"
-    # Deploy
-    - kubectl apply -f k8s/namespace.yaml
-    - kubectl apply -f k8s/configmap.yaml
-    - kubectl apply -f k8s/secret.yaml
-    - kubectl apply -f k8s/deployment.yaml
-    - kubectl apply -f k8s/service.yaml
+  - Write-Host "=== File exists? ==="
+  - Test-Path $env:KUBECONFIG_FILE
+
+  - Write-Host "=== File size ==="
+  - (Get-Item $env:KUBECONFIG_FILE).Length
+
+  - Write-Host "=== First lines only (safe preview) ==="
+  - Get-Content $env:KUBECONFIG_FILE -TotalCount 10
+
+  - Write-Host "=== Encoding check ==="
+  - $bytes = [System.IO.File]::ReadAllBytes($env:KUBECONFIG_FILE)
+  - Write-Host "First 3 bytes: $($bytes[0]) $($bytes[1]) $($bytes[2])"
 
 terraform_plan:
   stage: terraform_plan
