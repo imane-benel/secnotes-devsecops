@@ -4,7 +4,7 @@ stages:
   - sast
   - build
   - deploy_local
-  - dast 
+  - dast
   - terraform_plan
 
 default:
@@ -34,12 +34,12 @@ sonarqube_scan:
   allow_failure: true
   script:
     - |
-      $params = @(
-        "-Dsonar.host.url=http://10.40.116.192:9000",
-        "-Dsonar.login=squ_f1ec1f4b32411e6f7efa675ad2488c93dcf84d18",
-        "-Dsonar.projectKey=secnotes-vuln-app"
-      )
-      & sonar-scanner.bat @params
+        $params = @(
+          "-Dsonar.host.url=http://10.40.116.192:9000",
+          "-Dsonar.login=squ_f1ec1f4b32411e6f7efa675ad2488c93dcf84d18",
+          "-Dsonar.projectKey=secnotes-vuln-app"
+        )
+        & sonar-scanner.bat @params
 
 docker_build:
   stage: build
@@ -56,69 +56,63 @@ deploy_k8s_local:
     - main
   script:
     - |
-      Write-Host "Runner username is: $env:USERNAME"
-      Write-Host "Runner home is: $env:USERPROFILE"
+        Write-Host "Runner username is: $env:USERNAME"
+        Write-Host "Runner home is: $env:USERPROFILE"
+        Test-Path "C:\Users\DELL\.kube\config"
+        $env:KUBECONFIG = "C:\Users\DELL\.kube\config"
+        kubectl config get-contexts
+        kubectl get nodes
+        kubectl apply -f k8s/namespace.yaml
+        kubectl apply -f k8s/configmap.yaml
+        kubectl apply -f k8s/secret.yaml
+        kubectl apply -f k8s/deployment.yaml
+        kubectl apply -f k8s/service.yaml
 
-      # Test kubeconfig path
-      Test-Path "C:\Users\DELL\.kube\config"
-
-      # Try using it
-      $env:KUBECONFIG = "C:\Users\DELL\.kube\config"
-
-      kubectl config get-contexts
-      kubectl get nodes
-      # Deploy
-      kubectl apply -f k8s/namespace.yaml
-      kubectl apply -f k8s/configmap.yaml
-      kubectl apply -f k8s/secret.yaml
-      kubectl apply -f k8s/deployment.yaml
-      kubectl apply -f k8s/service.yaml
 zap_scan:
   stage: dast
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
+  allow_failure: true
   script:
     - |
-      Write-Host "[dast] Pulling ZAP image..."
-      docker pull ghcr.io/zaproxy/zaproxy:stable
+        Write-Host "[dast] Pulling ZAP image..."
+        docker pull ghcr.io/zaproxy/zaproxy:stable
 
-      Write-Host "[dast] Checking target availability..."
-      curl.exe -I $env:DAST_TARGET_URL --max-time 10
-      if ($LASTEXITCODE -ne 0) { Write-Host "Target may not be reachable, continuing anyway..." }
+        Write-Host "[dast] Checking target availability..."
+        curl.exe -I $env:DAST_TARGET_URL --max-time 10
+        if ($LASTEXITCODE -ne 0) { Write-Host "Target may not be reachable, continuing anyway..." }
 
-      Write-Host "[dast] Running OWASP ZAP baseline scan..."
-      $job = Start-Job -ScriptBlock {
-        param($projectDir, $targetUrl)
-        docker run --rm --network host `
-          -v "${projectDir}:/zap/wrk" `
-          ghcr.io/zaproxy/zaproxy:stable `
-          zap-baseline.py -t $targetUrl -r zap-report.html -I -T 2 -m 1 -d
-      } -ArgumentList $env:CI_PROJECT_DIR, $env:DAST_TARGET_URL
+        Write-Host "[dast] Running OWASP ZAP baseline scan..."
+        $projectDir = $env:CI_PROJECT_DIR
+        $targetUrl = $env:DAST_TARGET_URL
+        $job = Start-Job -ScriptBlock {
+          param($projectDir, $targetUrl)
+          $mountArg = "${projectDir}:/zap/wrk"
+          docker run --rm --network host -v $mountArg ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t $targetUrl -r zap-report.html -I -T 2 -m 1 -d
+        } -ArgumentList $projectDir, $targetUrl
 
-      # Wait up to 600 seconds
-      $completed = Wait-Job $job -Timeout 600
-      Receive-Job $job
+        $completed = Wait-Job $job -Timeout 600
+        Receive-Job $job
 
-      if (-not $completed) {
-        Write-Host "ZAP scan timed out, continuing..."
-        Stop-Job $job
-      }
-      Remove-Job $job -Force
+        if (-not $completed) {
+          Write-Host "ZAP scan timed out, continuing..."
+          Stop-Job $job
+        }
+        Remove-Job $job -Force
 
-      Write-Host "[dast] Checking for report..."
-      if (-not (Test-Path "zap-report.html")) {
-        Set-Content -Path "zap-report.html" -Value "<html><body><h1>ZAP report not generated</h1><p>Scan timed out or target inaccessible.</p></body></html>"
-        Write-Host "Fallback report created."
-      } else {
-        Write-Host "ZAP report generated successfully."
-      }
+        Write-Host "[dast] Checking for report..."
+        if (-not (Test-Path "zap-report.html")) {
+          Set-Content -Path "zap-report.html" -Value "<html><body><h1>ZAP report not generated</h1><p>Scan timed out or target inaccessible.</p></body></html>"
+          Write-Host "Fallback report created."
+        } else {
+          Write-Host "ZAP report generated successfully."
+        }
   artifacts:
     when: always
     paths:
       - zap-report.html
     expire_in: 1 week
-  allow_failure: true
-  
+
 terraform_plan:
   stage: terraform_plan
   only:
@@ -126,15 +120,13 @@ terraform_plan:
   when: manual
   script:
     - |
-      Write-Host "AWS_ACCESS_KEY_ID is set: $($env:AWS_ACCESS_KEY_ID -ne $null -and $env:AWS_ACCESS_KEY_ID -ne '')"
-      Write-Host "Starting Terraform plan..."
-
-      Set-Location terraform
-
-      terraform version
-      terraform init -input=false
-      terraform validate
-      terraform plan -input=false -out=tfplan
+        Write-Host "AWS_ACCESS_KEY_ID is set: $($env:AWS_ACCESS_KEY_ID -ne $null -and $env:AWS_ACCESS_KEY_ID -ne '')"
+        Write-Host "Starting Terraform plan..."
+        Set-Location terraform
+        terraform version
+        terraform init -input=false
+        terraform validate
+        terraform plan -input=false -out=tfplan
   artifacts:
     paths:
       - terraform/tfplan
