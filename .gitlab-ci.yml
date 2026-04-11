@@ -54,6 +54,8 @@ deploy_k8s_local:
   only:
     - main
   script:
+    - $env:KUBECONFIG = "C:\Users\$env:USERNAME\.kube\config"
+    - kubectl config get-contexts   # verify it sees the cluster
     - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/configmap.yaml
     - kubectl apply -f k8s/secret.yaml
