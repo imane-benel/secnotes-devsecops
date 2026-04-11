@@ -78,9 +78,24 @@ terraform_plan:
     - main
   when: manual
   script:
-    - cd terraform
-    - terraform init
-    - terraform plan -out=tfplan
+    - |
+      Write-Host "Starting Terraform plan..."
+
+      # Set AWS credentials from GitLab CI/CD variables
+      $env:AWS_ACCESS_KEY_ID     = $env:TF_VAR_AWS_ACCESS_KEY_ID
+      $env:AWS_SECRET_ACCESS_KEY = $env:TF_VAR_AWS_SECRET_ACCESS_KEY
+      $env:AWS_DEFAULT_REGION    = "eu-west-1"
+
+      Set-Location terraform
+
+      # Verify terraform is available
+      terraform version
+
+      terraform init -input=false
+
+      terraform validate
+
+      terraform plan -input=false -out=tfplan
   artifacts:
     paths:
       - terraform/tfplan
