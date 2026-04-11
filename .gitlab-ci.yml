@@ -54,22 +54,43 @@ deploy_k8s_local:
   only:
     - main
   script:
-  - Write-Host "=== KUBECONFIG_FILE path ==="
-  - Write-Host $env:KUBECONFIG_FILE
+    - echo "=== Using kubeconfig from GitLab variable ==="
+    - $env:KUBECONFIG = $env:KUBECONFIG_FILE
 
-  - Write-Host "=== File exists? ==="
-  - Test-Path $env:KUBECONFIG_FILE
+    # DEBUG BLOCK (safe)
+    - echo "=== KUBECONFIG_FILE path ==="
+    - echo $env:KUBECONFIG_FILE
 
-  - Write-Host "=== File size ==="
-  - (Get-Item $env:KUBECONFIG_FILE).Length
+    - echo "=== File exists? ==="
+    - Test-Path $env:KUBECONFIG_FILE
 
-  - Write-Host "=== First lines only (safe preview) ==="
-  - Get-Content $env:KUBECONFIG_FILE -TotalCount 10
+    - echo "=== File size ==="
+    - (Get-Item $env:KUBECONFIG_FILE).Length
 
-  - Write-Host "=== Encoding check ==="
-  - $bytes = [System.IO.File]::ReadAllBytes($env:KUBECONFIG_FILE)
-  - Write-Host "First 3 bytes: $($bytes[0]) $($bytes[1]) $($bytes[2])"
+    - echo "=== First lines preview ==="
+    - Get-Content $env:KUBECONFIG_FILE -TotalCount 10
 
+    - echo "=== Encoding check ==="
+    - $bytes = [System.IO.File]::ReadAllBytes($env:KUBECONFIG_FILE)
+    - echo "First 3 bytes: $($bytes[0]) $($bytes[1]) $($bytes[2])"
+
+    # KUBECTL CHECK
+    - echo "=== Checking contexts ==="
+    - kubectl config get-contexts
+
+    - echo "=== Current context ==="
+    - kubectl config current-context
+
+    - echo "=== Cluster connectivity ==="
+    - kubectl get nodes
+
+    # DEPLOY
+    - echo "=== Deploying ==="
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl apply -f k8s/configmap.yaml
+    - kubectl apply -f k8s/secret.yaml
+    - kubectl apply -f k8s/deployment.yaml
+    - kubectl apply -f k8s/service.yaml
 terraform_plan:
   stage: terraform_plan
   only:
