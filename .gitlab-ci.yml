@@ -54,7 +54,6 @@ deploy_k8s_local:
   only:
     - main
   script:
-   script:
     # Write kubeconfig to a clean file with proper encoding
     - $kubeconfigPath = "$env:TEMP\kubeconfig.yaml"
     - Get-Content $env:KUBECONFIG_FILE | Set-Content -Path $kubeconfigPath -Encoding utf8
