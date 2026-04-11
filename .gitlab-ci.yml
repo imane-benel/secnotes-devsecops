@@ -72,6 +72,7 @@ deploy_k8s_local:
       kubectl apply -f k8s/secret.yaml
       kubectl apply -f k8s/deployment.yaml
       kubectl apply -f k8s/service.yaml
+
 terraform_plan:
   stage: terraform_plan
   only:
@@ -79,22 +80,14 @@ terraform_plan:
   when: manual
   script:
     - |
+      Write-Host "AWS_ACCESS_KEY_ID is set: $($env:AWS_ACCESS_KEY_ID -ne $null -and $env:AWS_ACCESS_KEY_ID -ne '')"
       Write-Host "Starting Terraform plan..."
-
-      # Set AWS credentials from GitLab CI/CD variables
-      $env:AWS_ACCESS_KEY_ID     = $env:TF_VAR_AWS_ACCESS_KEY_ID
-      $env:AWS_SECRET_ACCESS_KEY = $env:TF_VAR_AWS_SECRET_ACCESS_KEY
-      $env:AWS_DEFAULT_REGION    = "eu-west-1"
 
       Set-Location terraform
 
-      # Verify terraform is available
       terraform version
-
       terraform init -input=false
-
       terraform validate
-
       terraform plan -input=false -out=tfplan
   artifacts:
     paths:
