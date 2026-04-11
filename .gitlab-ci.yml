@@ -27,12 +27,18 @@ run_tests:
   stage: test
   script:
     - npm test
-    - echo "PIPELINE WORKS"
+
 sonarqube_scan:
   stage: sast
   allow_failure: true
   script:
-    - "sonar-scanner -Dsonar.host.url=http://192.168.8.108:9000 -Dsonar.login=squ_f1ec1f4b32411e6f7efa675ad2488c93dcf84d18 -Dsonar.projectKey=secnotes-vuln-app"
+    - |
+      $params = @(
+        "-Dsonar.host.url=http://10.40.116.192:9000",
+        "-Dsonar.login=squ_f1ec1f4b32411e6f7efa675ad2488c93dcf84d18",
+        "-Dsonar.projectKey=secnotes-vuln-app"
+      )
+      & sonar-scanner.bat @params
 
 docker_build:
   stage: build
@@ -40,8 +46,8 @@ docker_build:
   retry:
     max: 2
   script:
-    - "docker build --no-cache -t secnotes:%CI_COMMIT_SHORT_SHA% ."
-    - "docker tag secnotes:%CI_COMMIT_SHORT_SHA% secnotes:latest"
+    - docker build --no-cache -t "secnotes:$env:CI_COMMIT_SHORT_SHA" .
+    - docker tag "secnotes:$env:CI_COMMIT_SHORT_SHA" secnotes:latest
 
 deploy_k8s_local:
   stage: deploy_local
