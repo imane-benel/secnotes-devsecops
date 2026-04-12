@@ -83,25 +83,14 @@ zap_scan:
         if ($LASTEXITCODE -ne 0) { Write-Host "Target may not be reachable, continuing anyway..." }
 
         Write-Host "[scan] Running OWASP ZAP baseline scan..."
-        $projectDir = $env:CI_PROJECT_DIR
-        $targetUrl = $env:DAST_TARGET_URL
-        $job = Start-Job -ScriptBlock {
-          param($projectDir, $targetUrl)
-          $mountArg = "${projectDir}:/zap/wrk"
-          docker run --rm --network host -v $mountArg ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t $targetUrl -r zap-report.html -I -T 2 -m 1 -d
-        } -ArgumentList $projectDir, $targetUrl
-
-        $completed = Wait-Job $job -Timeout 600
-        Receive-Job $job
-
-        if (-not $completed) {
-          Write-Host "ZAP scan timed out, continuing..."
-          Stop-Job $job
-        }
-        Remove-Job $job -Force
+        $buildDir = $env:CI_PROJECT_DIR
+        docker run --rm --network host `
+          -v "${buildDir}:/zap/wrk:rw" `
+          ghcr.io/zaproxy/zaproxy:stable `
+          zap-baseline.py -t $env:DAST_TARGET_URL -r zap-report.html -I -T 2 -m 1 -d
 
         Write-Host "[scan] Checking for report..."
-        if (-not (Test-Path "zap-report.html")) {
+        if (-not (Test-Path "$buildDir\zap-report.html")) {
           Set-Content -Path "zap-report.html" -Value "<html><body><h1>ZAP report not generated</h1><p>Scan timed out or target inaccessible.</p></body></html>"
           Write-Host "Fallback report created."
         } else {
@@ -112,7 +101,7 @@ zap_scan:
     paths:
       - zap-report.html
     expire_in: 1 week
-
+    
 terraform_plan:
   stage: terraform_plan
   only:
